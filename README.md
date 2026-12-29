@@ -1,8 +1,24 @@
 # MQTT-Dashboard-MMDVM-Host
 
-This is a lightweight Dash for monitoring your MMDVM-Host via a running apache instance. 
+This is a lightweight Dash for monitoring your MMDVM-Host and manipulating static TGs linked to your hotspot via a running apache instance. 
 
-Current configuration is for two instances of MMDVM-Host as used together with MMDVM-IQ and MMDVM-Multi. See mentioned projects for more details.
+The Dash shows in the main tile 
+
+- with a green frame the person currently talking with callsign, ID, path, TG, Slot, periodically updated BER/RSSI and your local time
+- with a frame the person talked as last with callsign, ID, duriation of call, TG, Slot, average BER/RSSI and stop time of call
+
+The dash shows in the tile below
+
+- the 10 last callsigns with TG, Slot, average BER/RSSI and stop time of call
+
+Everything is pure MQTT, so the history is stored in your browsers cache. If you close the browser no history is available.
+
+
+The Bransmeister API shows you the currently static TGs linked to your hotspot. With the self explaining icons you can add or remove static TGs to different slots, remove them or drop all dynamic TGs from a slot.
+
+Current configuration is for two instances of MMDVM-Host (DMR and C4FM) as used together with MMDVM-IQ and MMDVM-Multi. See mentioned projects for more details.
+
+The Dash also has an interface to Brandmeister in order to add / remove static TGs or drop dynamic TGs from your computer, tablet or phone.
 
 
 # Prerequisites:
