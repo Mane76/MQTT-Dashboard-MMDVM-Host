@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MMDVM Live MQTT Monitor</title>
+  <script src="mqtt.min.js"></script>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #f8fafc; --muted: #94a3b8; --active: #10b981; --idle: #64748b; --accent: #38bdf8; --warn: #ef4444; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; gap: 10px; }
+    h1 { margin: 0; font-size: 1.3rem; color: var(--accent); }
+    .badge { padding: 4px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: var(--warn); color: #fff; }
+    .badge.connected { background: var(--active); }
+    .auth-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; background: var(--card); padding: 10px; border-radius: 8px; border: 1px solid var(--border); }
+    .auth-bar input { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 5px 9px; border-radius: 5px; font-size: 0.85rem; }
+    .auth-bar button { background: var(--accent); color: #0f172a; border: none; padding: 5px 12px; border-radius: 5px; font-weight: 600; cursor: pointer; font-size: 0.85rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 16px; }
+    .col { display: flex; flex-direction: column; gap: 12px; }
+    .card { background: var(--card); border: 2px solid var(--border); border-radius: 10px; padding: 16px; transition: border-color 0.2s, box-shadow 0.2s; }
+    .card.tx { border-color: var(--active); box-shadow: 0 0 18px rgba(16, 185, 129, 0.25); }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .topic-title { font-size: 1rem; font-weight: 700; color: var(--accent); }
+    .state-pill { padding: 3px 9px; border-radius: 5px; font-size: 0.75rem; font-weight: 700; background: var(--idle); color: #fff; text-transform: uppercase; }
+    .card.tx .state-pill { background: var(--active); }
+    .callsign { font-size: 2rem; font-weight: 800; letter-spacing: 1px; margin: 4px 0; }
+    .sub-id { font-size: 0.85rem; color: var(--muted); margin-bottom: 10px; }
+    .meta-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .meta-item { background: var(--bg); padding: 8px; border-radius: 6px; }
+    .meta-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; }
+    .meta-val { font-size: 0.9rem; font-weight: 600; margin-top: 2px; }
+    .hist-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; overflow-x: auto; }
+    .hist-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+    .clear-btn { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 2px 8px; border-radius: 4px; cursor: pointer; font-size: 0.75rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; text-align: left; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { color: var(--muted); font-size: 0.7rem; text-transform: uppercase; }
+    tr:last-child td { border-bottom: none; }
+    .call-cell { font-weight: 700; color: var(--text); }
+    .live-row { background: rgba(16, 185, 129, 0.15); }
+    details { margin-top: 10px; font-size: 0.75rem; color: var(--muted); }
+    pre { background: var(--bg); padding: 8px; border-radius: 6px; color: #cbd5e1; margin-top: 6px; white-space: pre-wrap; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>MMDVM Live MQTT Monitor</h1>
+    <div id="conn-status" class="badge">Getrennt</div>
+  </header>
+  <div class="auth-bar">
+    <input type="text" id="mqtt-host" placeholder="Broker IP" />
+    <input type="number" id="mqtt-port" value="9001" style="width: 80px;" />
+    <input type="text" id="mqtt-user" placeholder="Benutzer" />
+    <input type="password" id="mqtt-pass" placeholder="Passwort" />
+    <button type="button" onclick="connectMQTT()">Verbinden</button>
+    <button type="button" onclick="window.location.href='bm/'">Brandmeister API</button>
+  </div>
+  <div class="grid">
+    <!-- SPALTE 1: host/json -->
+    <div class="col">
+      <div class="card" id="card-host">
+        <div class="card-header"><span class="topic-title">host/json</span><span class="state-pill" id="state-host">Standby</span></div>
+        <div class="callsign" id="call-host">-</div>
+        <div class="sub-id" id="sub-host">Bereit</div>
+        <div class="meta-grid">
+          <div class="meta-item"><div class="meta-label">Ziel / TG</div><div class="meta-val" id="dst-host">-</div></div>
+          <div class="meta-item"><div class="meta-label">Mode / Slot</div><div class="meta-val" id="mode-host">-</div></div>
+          <div class="meta-item"><div class="meta-label">BER / RSSI</div><div class="meta-val" id="ber-host">-</div></div>
+          <div class="meta-item"><div class="meta-label">Uhrzeit</div><div class="meta-val" id="time-host">-</div></div>
+        </div>
+        <details><summary>Rohdaten (JSON)</summary><pre id="raw-host">Noch keine Nachricht.</pre></details>
+      </div>
+      <div class="hist-card">
+        <div class="hist-top"><span>Letzte 10 (host/json)</span><button type="button" class="clear-btn" onclick="clearHistory('host')">Leeren</button></div>
+        <table>
+          <thead><tr><th>Rufzeichen</th><th>Ziel / TG</th><th>Slot</th><th>BER / RSSI</th><th>Uhrzeit</th></tr></thead>
+          <tbody id="hist-host"><tr><td colspan="5" style="color:var(--muted)">Keine Daten</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+    <!-- SPALTE 2: host-c4fm/json -->
+    <div class="col">
+      <div class="card" id="card-c4fm">
+        <div class="card-header"><span class="topic-title">host-c4fm/json</span><span class="state-pill" id="state-c4fm">Standby</span></div>
+        <div class="callsign" id="call-c4fm">-</div>
+        <div class="sub-id" id="sub-c4fm">Bereit</div>
+        <div class="meta-grid">
+          <div class="meta-item"><div class="meta-label">Ziel / DG-ID</div><div class="meta-val" id="dst-c4fm">-</div></div>
+          <div class="meta-item"><div class="meta-label">Mode / Slot</div><div class="meta-val" id="mode-c4fm">-</div></div>
+          <div class="meta-item"><div class="meta-label">BER / RSSI</div><div class="meta-val" id="ber-c4fm">-</div></div>
+          <div class="meta-item"><div class="meta-label">Uhrzeit</div><div class="meta-val" id="time-c4fm">-</div></div>
+        </div>
+        <details><summary>Rohdaten (JSON)</summary><pre id="raw-c4fm">Noch keine Nachricht.</pre></details>
+      </div>
+      <div class="hist-card">
+        <div class="hist-top"><span>Letzte 10 (host-c4fm/json)</span><button type="button" class="clear-btn" onclick="clearHistory('c4fm')">Leeren</button></div>
+        <table>
+          <thead><tr><th>Rufzeichen</th><th>Ziel / DG-ID</th><th>Slot</th><th>BER / RSSI</th><th>Uhrzeit</th></tr></thead>
+          <tbody id="hist-c4fm"><tr><td colspan="5" style="color:var(--muted)">Keine Daten</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <script>
+    const TOPICS = ["host/json", "host-c4fm/json"];
+    const liveState = { host: { ber: "-", rssi: "-", activeTx: null }, c4fm: { ber: "-", rssi: "-", activeTx: null } };
+    const histories = {
+      host: JSON.parse(localStorage.getItem("mmdvm_hist_host") || "[]"),
+      c4fm: JSON.parse(localStorage.getItem("mmdvm_hist_c4fm") || "[]")
+    };
+    let client = null;
+
+    document.getElementById("mqtt-host").value = window.location.hostname || "localhost";
+    if (localStorage.getItem("mqtt_user")) document.getElementById("mqtt-user").value = localStorage.getItem("mqtt_user");
+    if (localStorage.getItem("mqtt_pass")) document.getElementById("mqtt-pass").value = localStorage.getItem("mqtt_pass");
+    renderHistory("host");
+    renderHistory("c4fm");
+
+    function renderHistory(key) {
+      const tbody = document.getElementById(`hist-${key}`);
+      const list = histories[key];
+      if (!list.length) { tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">Keine Daten</td></tr>'; return; }
+      tbody.innerHTML = list.map(i => `<tr class="${i.live ? "live-row" : ""}"><td class="call-cell">${i.call}</td><td>${i.dst}</td><td>${i.slot}</td><td>${i.sig}</td><td>${i.time}</td></tr>`).join("");
+    }
+
+    function clearHistory(key) {
+      histories[key] = [];
+      localStorage.removeItem(`mmdvm_hist_${key}`);
+      renderHistory(key);
+    }
+
+    function connectMQTT() {
+      const statusEl = document.getElementById("conn-status");
+      if (typeof mqtt === "undefined") { statusEl.textContent = "Fehler: mqtt.min.js fehlt"; return; }
+      if (client) { try { client.end(true); } catch (e) {} }
+      const host = document.getElementById("mqtt-host").value.trim();
+      const port = document.getElementById("mqtt-port").value.trim();
+      const username = document.getElementById("mqtt-user").value;
+      const password = document.getElementById("mqtt-pass").value;
+      localStorage.setItem("mqtt_user", username);
+      localStorage.setItem("mqtt_pass", password);
+      statusEl.textContent = "Verbinde..."; statusEl.classList.remove("connected");
+      const proto = window.location.protocol === "https:" ? "wss" : "ws";
+      const options = { reconnectPeriod: 3000, clientId: "mmdvm_live_" + Math.random().toString(16).substring(2, 8) };
+      if (username) { options.username = username; options.password = password; }
+      client = mqtt.connect(`${proto}://${host}:${port}`, options);
+      client.on("connect", () => { statusEl.textContent = "Verbunden (Live)"; statusEl.classList.add("connected"); TOPICS.forEach(t => client.subscribe(t)); });
+      client.on("close", () => { statusEl.textContent = "Getrennt"; statusEl.classList.remove("connected"); });
+      client.on("error", () => { statusEl.textContent = "Fehler (Port 9001 prüfen)"; statusEl.classList.remove("connected"); });
+      client.on("message", (topic, payload) => { updateCard(topic === "host/json" ? "host" : "c4fm", payload.toString()); });
+    }
+
+    function updateSignalDisplay(key) {
+      const sig = `${liveState[key].ber} / ${liveState[key].rssi}`;
+      document.getElementById(`ber-${key}`).textContent = sig;
+      if (liveState[key].activeTx) { liveState[key].activeTx.sig = sig; renderHistory(key); }
+    }
+
+    function updateCard(key, rawText) {
+      document.getElementById(`raw-${key}`).textContent = rawText;
+      const nowStr = new Date().toLocaleTimeString("de-DE");
+      document.getElementById(`time-${key}`).textContent = nowStr;
+      let data;
+      try { data = JSON.parse(rawText); } catch (e) { return; }
+      if (data.RSSI) { liveState[key].rssi = `${data.RSSI.value} dBm`; updateSignalDisplay(key); return; }
+      if (data.BER) { liveState[key].ber = `${Number(data.BER.value).toFixed(1)}%`; updateSignalDisplay(key); return; }
+      if (data.MMDVM) { if (data.MMDVM.mode) document.getElementById(`mode-${key}`).textContent = data.MMDVM.mode; return; }
+
+      const modeKeys = ["DMR", "YSF", "DStar", "P25", "NXDN", "M17"];
+      const detectedMode = modeKeys.find(m => data[m]);
+      const inner = detectedMode ? data[detectedMode] : data;
+      const action = (inner.action || data.action || "").toString().toLowerCase();
+      const cardEl = document.getElementById(`card-${key}`);
+      const stateEl = document.getElementById(`state-${key}`);
+
+      if (action === "start" || action === "late_entry" || action === "voice") {
+        cardEl.classList.add("tx"); stateEl.textContent = "AKTIV / TX";
+        liveState[key].ber = "0.0%"; liveState[key].rssi = "-";
+
+        const call = inner.src_callsign || inner.src_info || inner.source_callsign || inner.Source || inner.src_id || "-";
+
+        let subParts = [];
+        if (inner.src_id && inner.src_info) subParts.push(`ID: ${inner.src_id}`);
+        if (inner.source) subParts.push(inner.source.toUpperCase());
+        if (inner.mode) subParts.push(inner.mode);
+        if (inner.reflector) subParts.push(`Ref: ${inner.reflector}`);
+        const subText = subParts.join(" • ") || "Live-Durchgang";
+
+        let dst = "-";
+        if (inner["dg-id"] !== undefined) {
+          dst = `DG-ID ${inner["dg-id"]}`;
+        } else if (inner.dg_id !== undefined) {
+          dst = `DG-ID ${inner.dg_id}`;
+        } else {
+          const dstRaw = inner.dst_id ?? inner.destination_id ?? inner.Destination;
+          if (dstRaw !== undefined) dst = `${inner.group === "yes" ? "TG " : ""}${dstRaw}`;
+        }
+
+        const slotStr = inner.slot ? `TS ${inner.slot}` : (detectedMode || "-");
+        const modeFull = `${detectedMode || "MMDVM"}${inner.slot ? " TS " + inner.slot : ""}`;
+
+        document.getElementById(`call-${key}`).textContent = call;
+        document.getElementById(`sub-${key}`).textContent = subText;
+        document.getElementById(`dst-${key}`).textContent = dst;
+        document.getElementById(`mode-${key}`).textContent = modeFull;
+        updateSignalDisplay(key);
+
+        const entry = { call: call, dst: dst, slot: slotStr, sig: "0.0% / -", time: nowStr, live: true };
+        liveState[key].activeTx = entry;
+        histories[key].unshift(entry);
+        histories[key] = histories[key].slice(0, 10);
+        localStorage.setItem(`mmdvm_hist_${key}`, JSON.stringify(histories[key]));
+        renderHistory(key);
+      } else if (action === "end" || action === "lost") {
+        cardEl.classList.remove("tx"); stateEl.textContent = action === "lost" ? "VERLOREN" : "STANDBY";
+        const berStr = inner.ber !== undefined ? `${Number(inner.ber).toFixed(1)}%` : liveState[key].ber;
+        liveState[key].ber = berStr;
+        if (inner.rssi && inner.rssi.ave !== undefined) liveState[key].rssi = `${inner.rssi.ave} dBm`;
+        const finalSig = `${liveState[key].ber} / ${liveState[key].rssi}`;
+        document.getElementById(`ber-${key}`).textContent = finalSig;
+        if (inner.duration !== undefined) document.getElementById(`sub-${key}`).textContent += ` • ${Number(inner.duration).toFixed(1)}s`;
+        if (liveState[key].activeTx) {
+          liveState[key].activeTx.live = false;
+          liveState[key].activeTx.sig = finalSig;
+          liveState[key].activeTx = null;
+          localStorage.setItem(`mmdvm_hist_${key}`, JSON.stringify(histories[key]));
+          renderHistory(key);
+        }
+      }
+    }
+    window.addEventListener("load", connectMQTT);
+  </script>
+</body>
+</html>
