@@ -27,7 +27,7 @@ Running instance of mosquitto with enabled websocket (listener 9001, protocol we
 
 Running instance of MMDVM-Host with enabled MQTT functionality
 
-Brandmeister ApiKey V2 stored in /etc/bm-manager/api.key
+Brandmeister ApiKey V2 and your deviceid of your hotspot stored in /etc/bm-manager/api.key. Format: apikey=xxx in first line, deviceid=yyy in second line.
 
 Downloaded mqtt.min.js, e.g. from https://cdnjs.com/libraries/mqtt/5.18.1
 
