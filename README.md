@@ -2,6 +2,8 @@
 
 This is a lightweight Dash for monitoring your MMDVM-Host via a running apache instance. 
 
+Current configuration is for two instances of MMDVM-Host as used together with MMDVM-IQ and MMDVM-Multi. See mentioned projects for more details.
+
 
 # Prerequisites:
 
