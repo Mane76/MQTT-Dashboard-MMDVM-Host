@@ -11,6 +11,10 @@
     body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
     header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 16px; gap: 10px; }
     h1 { margin: 0; font-size: 1.3rem; color: var(--accent); }
+    .header-right { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .sys-stats { display: flex; gap: 8px; }
+    .sys-pill { background: var(--card); border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; color: var(--muted); }
+    .sys-pill strong { color: var(--text); font-weight: 700; }
     .badge { padding: 4px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: var(--warn); color: #fff; }
     .badge.connected { background: var(--active); }
     .auth-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; background: var(--card); padding: 10px; border-radius: 8px; border: 1px solid var(--border); }
@@ -46,7 +50,13 @@
 <body>
   <header>
     <h1>MMDVM Live MQTT Monitor</h1>
-    <div id="conn-status" class="badge">Getrennt</div>
+    <div class="header-right">
+      <div class="sys-stats">
+        <span class="sys-pill">CPU: <strong id="sys-cpu">-</strong></span>
+        <span class="sys-pill">Temp: <strong id="sys-temp">-</strong></span>
+      </div>
+      <div id="conn-status" class="badge">Getrennt</div>
+    </div>
   </header>
   <div class="auth-bar">
     <input type="text" id="mqtt-host" placeholder="Broker IP" />
@@ -57,7 +67,6 @@
     <button type="button" onclick="window.location.href='bm/'">Brandmeister API</button>
   </div>
   <div class="grid">
-    <!-- SPALTE 1: host/json -->
     <div class="col">
       <div class="card" id="card-host">
         <div class="card-header"><span class="topic-title">host/json</span><span class="state-pill" id="state-host">Standby</span></div>
@@ -79,7 +88,6 @@
         </table>
       </div>
     </div>
-    <!-- SPALTE 2: host-c4fm/json -->
     <div class="col">
       <div class="card" id="card-c4fm">
         <div class="card-header"><span class="topic-title">host-c4fm/json</span><span class="state-pill" id="state-c4fm">Standby</span></div>
@@ -103,7 +111,7 @@
     </div>
   </div>
   <script>
-    const TOPICS = ["host/json", "host-c4fm/json"];
+    const TOPICS = ["host/json", "host-c4fm/json", "display/log"];
     const liveState = { host: { ber: "-", rssi: "-", activeTx: null }, c4fm: { ber: "-", rssi: "-", activeTx: null } };
     const histories = {
       host: JSON.parse(localStorage.getItem("mmdvm_hist_host") || "[]"),
@@ -148,7 +156,25 @@
       client.on("connect", () => { statusEl.textContent = "Verbunden (Live)"; statusEl.classList.add("connected"); TOPICS.forEach(t => client.subscribe(t)); });
       client.on("close", () => { statusEl.textContent = "Getrennt"; statusEl.classList.remove("connected"); });
       client.on("error", () => { statusEl.textContent = "Fehler (Port 9001 prüfen)"; statusEl.classList.remove("connected"); });
-      client.on("message", (topic, payload) => { updateCard(topic === "host/json" ? "host" : "c4fm", payload.toString()); });
+      client.on("message", (topic, payload) => {
+        const msg = payload.toString();
+        if (topic === "display/log") { updateSystemStats(msg); return; }
+        updateCard(topic === "host/json" ? "host" : "c4fm", msg);
+      });
+    }
+
+    function updateSystemStats(rawText) {
+      const jsonStart = rawText.indexOf('{"CPU"');
+      if (jsonStart === -1) return;
+      let jsonStr = rawText.slice(jsonStart).trim();
+      if (jsonStr.endsWith('"')) jsonStr = jsonStr.slice(0, -1);
+      try {
+        const data = JSON.parse(jsonStr);
+        if (data.CPU) {
+          if (data.CPU.load !== undefined) document.getElementById("sys-cpu").textContent = Number(data.CPU.load).toFixed(2);
+          if (data.CPU.temperature !== undefined) document.getElementById("sys-temp").textContent = `${Number(data.CPU.temperature).toFixed(1)} °C`;
+        }
+      } catch (e) {}
     }
 
     function updateSignalDisplay(key) {
